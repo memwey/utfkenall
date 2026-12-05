@@ -262,17 +262,25 @@ func report(st buildStats) {
 	logf("  %d records have no town name (Japan Post placeholders)", st.EmptyTown)
 	logf("  romaji of %d named towns:", st.named())
 	logf("    %6d  %-7s official, exact match", st.RomajiExact, pct(st.RomajiExact))
+	logf("    %6d  %-7s official, column full, confirmed by the reading", st.RomajiConfirmed, pct(st.RomajiConfirmed))
+	logf("    %6d  %-7s official, cut short, completed from the reading", st.RomajiCompleted, pct(st.RomajiCompleted))
 	logf("    %6d  %-7s official, matched via the zip code alone", st.RomajiByZip, pct(st.RomajiByZip))
 	logf("    %6d  %-7s transliterated from kana", st.RomajiEstimate, pct(st.RomajiEstimate))
+	for _, c := range st.CityRenamed {
+		logf("  ! KEN_ALL_ROME.CSV names a city differently, matched by zip code: %s", c)
+	}
+	for _, c := range st.CityCompleted {
+		logf("  ! KEN_ALL_ROME.CSV cut a city short, completed from the reading: %s", c)
+	}
 	if st.CityEstimate > 0 {
 		logf("  ! %d cities had no official romaji and were transliterated", st.CityEstimate)
 	}
-	if st.HepburnChecked > 0 {
-		n := float64(st.HepburnChecked)
+	if st.FallbackChecked > 0 {
+		n := float64(st.FallbackChecked)
 		logf("  transliterator vs %d official spellings: %.2f%% identical, %.2f%% same sounds",
-			st.HepburnChecked, 100*float64(st.HepburnAgreed)/n, 100*float64(st.HepburnSounded)/n)
+			st.FallbackChecked, 100*float64(st.FallbackAgreed)/n, 100*float64(st.FallbackSounded)/n)
 		if verbose {
-			for _, m := range st.HepburnMismatch {
+			for _, m := range st.FallbackMismatch {
 				logf("    %s", m)
 			}
 		}

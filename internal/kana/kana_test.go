@@ -10,23 +10,32 @@ func TestPostalRomaji(t *testing.T) {
 	}{
 		{"plain", "チヨダ", "CHIYODA"},
 		{"sokuon doubles the consonant", "サッポロ", "SAPPORO"},
-		{"sokuon before ch becomes t", "ハッチョウ", "HATCHO"},
+		{"sokuon before ch doubles the c", "ハッチョウ", "HACCHOU"},
 		{"sokuon before shi", "ミッシリ", "MISSHIRI"},
-		{"long o written oo is dropped", "オオドオリニシ", "ODORINISHI"},
-		{"long o written ou is dropped", "ホッカイドウ", "HOKKAIDO"},
-		{"long u is dropped", "チュウオウ", "CHUO"},
-		{"long vowel mark is dropped", "ヨーカイチ", "YOKAICHI"},
+		{"long o written oo is kept", "オオドオリニシ", "OODOORINISHI"},
+		{"long o written ou is kept", "ホッカイドウ", "HOKKAIDOU"},
+		{"long u is kept", "チュウオウ", "CHUUOU"},
+		{"long vowel mark repeats the vowel", "ターミナル", "TAAMINARU"},
+		{"long vowel mark after o is u", "ジョータワー", "JOUTAWAA"},
+		{"nothing to repeat before the mark", "ーカイチ", "KAICHI"},
 		{"ai is not a long vowel", "アイノサト", "AINOSATO"},
-		{"ii is not a long vowel", "ニイガタ", "NIIGATA"},
-		{"ei is not a long vowel", "ケイセイ", "KEISEI"},
-		{"n before b becomes m", "オンベツ", "OMBETSU"},
-		{"n before m becomes m", "グンマ", "GUMMA"},
-		{"n before p becomes m", "サンポ", "SAMPO"},
-		{"n elsewhere stays n", "ヨナグニ", "YONAGUNI"},
-		{"digits are separated from the mora after them", "キタ１ジョウニシ", "KITA1-JONISHI"},
-		{"multi-digit numbers", "シノロ１０ジョウ", "SHINORO10-JO"},
-		{"digits at the end need no separator", "チョウメ２", "CHOME2"},
-		{"yoon", "キョウトシシモギョウク", "KYOTOSHISHIMOGYOKU"},
+		{"ii", "ニイガタ", "NIIGATA"},
+		{"ei", "ケイセイ", "KEISEI"},
+		{"n before b stays n", "オンベツ", "ONBETSU"},
+		{"n before m stays n", "シンマチ", "SHINMACHI"},
+		{"n before p stays n", "サンポ", "SANPO"},
+		{"n before a vowel takes no apostrophe", "サンエイ", "SANEI"},
+		{"small vowel after a consonant is its own mora", "ビルディング", "BIRUDEINGU"},
+		{"small e after ji", "ジェイエイ", "JIEIEI"},
+		{"small e after u", "スウェーデン", "SUUEEDEN"},
+		{"small i after fu", "オフィス", "OFUISU"},
+		{"vu reads as bu", "ヴィソン", "BUISON"},
+		{"yoon still combines", "キョウトシシモギョウク", "KYOUTOSHISHIMOGYOUKU"},
+		{"digits are separated from the mora after them", "キタ１ジョウニシ", "KITA1-JOUNISHI"},
+		{"multi-digit numbers", "シノロ１０ジョウ", "SHINORO10-JOU"},
+		{"digits at the end need no separator", "チョウメ２", "CHOUME2"},
+		{"full-width letters are separated like digits", "シティＡトウ", "SHITEIA-TOU"},
+		{"full-width letters at the end", "タワーＸ", "TAWAAX"},
 		{"ji and zu", "フジミヅカ", "FUJIMIZUKA"},
 		{"wo reads as o", "ヲノゾク", "ONOZOKU"},
 		{"empty", "", ""},
@@ -40,22 +49,27 @@ func TestPostalRomaji(t *testing.T) {
 	}
 }
 
-// Romaji differs from PostalRomaji only over long vowels, so these are the
-// same names again with nothing discarded.
+// Romaji is Hepburn. Like PostalRomaji it keeps every vowel; these are where
+// the two part ways, plus the cases they share.
 func TestRomaji(t *testing.T) {
 	tests := []struct {
 		name string
 		kana string
 		want string
 	}{
-		{"the case Japan Post gets wrong", "マルノウチ", "MARUNOUCHI"},
-		{"the case Japan Post gets right", "トウキョウ", "TOUKYOU"},
+		{"maru-no-uchi", "マルノウチ", "MARUNOUCHI"},
+		{"to-kyo", "トウキョウ", "TOUKYOU"},
 		{"oo stays", "オオドオリニシ", "OODOORINISHI"},
 		{"uu stays", "チュウオウ", "CHUUOU"},
 		{"long vowel mark repeats the vowel", "ヨーカイチ", "YOOKAICHI"},
+		{"long vowel mark after o repeats the o", "ジョータワー", "JOOTAWAA"},
 		{"nothing to repeat before the mark", "ーカイチ", "KAICHI"},
 		{"sokuon is unaffected", "サッポロ", "SAPPORO"},
-		{"n assimilation is unaffected", "グンマ", "GUMMA"},
+		{"sokuon before ch becomes t", "ハッチョウ", "HATCHOU"},
+		{"n assimilates before a labial", "グンマ", "GUMMA"},
+		{"loanword digraphs combine", "ビルディング", "BIRUDINGU"},
+		{"vu stays vu", "ヴィソン", "VISON"},
+		{"full-width letters are dropped", "タワーＸ", "TAWAA"},
 		{"digits are unaffected", "キタ１ジョウニシ", "KITA1-JOUNISHI"},
 		{"empty", "", ""},
 	}
@@ -68,30 +82,31 @@ func TestRomaji(t *testing.T) {
 	}
 }
 
-// Where a reading holds no long vowel the two conventions cannot differ, which
-// is most of the database.
-func TestBothStylesAgreeWithoutLongVowels(t *testing.T) {
-	for _, kana := range []string{"チヨダ", "ヨナグニ", "アサヒガオカ", "サッポロ", "ニイガタ", "アイノサト"} {
+// Without an assimilating ン, a ッチ, a loanword digraph or a long vowel mark
+// after o, the two conventions cannot differ, which is most of the database.
+func TestBothStylesAgreeOnPlainNames(t *testing.T) {
+	for _, kana := range []string{"チヨダ", "ヨナグニ", "アサヒガオカ", "サッポロ", "ニイガタ", "アイノサト", "マルノウチ", "トウキョウ", "ターミナル"} {
 		if a, b := Romaji(kana), PostalRomaji(kana); a != b {
 			t.Errorf("%q: Romaji = %q but PostalRomaji = %q", kana, a, b)
 		}
 	}
 }
 
-// Real names, spelled by Japan Post themselves.
+// Real names, spelled by Japan Post themselves in the November 2026 edition.
 func TestPostalRomajiAgainstOfficialSpellings(t *testing.T) {
 	tests := []struct{ kana, official string }{
 		{"チヨダ", "CHIYODA"},
 		{"ヨナグニ", "YONAGUNI"},
-		{"ユウラクチョウ", "YURAKUCHO"},
-		{"オオテマチ", "OTEMACHI"},
-		{"マルノウチ", "MARUNOCHI"},
+		{"マルノウチ", "MARUNOUCHI"},
 		{"アサヒガオカ", "ASAHIGAOKA"},
-		{"オオドオリヒガシ", "ODORIHIGASHI"},
-		{"タイユウサガリニシ", "TAIYUSAGARINISHI"},
-		// The Digital Agency's registry spells these the same way.
-		{"ニホンバシオオデンマチョウ", "NIHOMBASHIODEMMACHO"},
-		{"オオクボ", "OKUBO"},
+		{"オオドオリヒガシ", "OODOORIHIGASHI"},
+		{"タイユウサガリニシ", "TAIYUUSAGARINISHI"},
+		{"ナラヤマフルカワシンマチ", "NARAYAMAFURUKAWASHINMACHI"},
+		{"ホドノハッチョウ", "HODONOHACCHOU"},
+		{"シロミジョータワー", "SHIROMIJOUTAWAA"},
+		{"マルノウチマルノウチビルディング", "MARUNOUCHIMARUNOUCHIBIRUDEINGU"},
+		{"シンコウジヴィレッジ", "SHINKOUJIBUIREJJI"},
+		{"ハルミオフィスタワーＸ", "HARUMIOFUISUTAWAAX"},
 	}
 	for _, tt := range tests {
 		if got := PostalRomaji(tt.kana); got != tt.official {

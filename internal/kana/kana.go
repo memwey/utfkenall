@@ -1,16 +1,15 @@
 // Package kana transliterates Japanese katakana into Latin script.
 //
-// It offers the two conventions this repository needs, which differ only in
-// what they do with long vowels:
+// It offers the two conventions this repository needs. Both spell out every
+// long vowel; they differ over a handful of consonant and loanword rules:
 //
-//	kana.Romaji("マルノウチ")        // MARUNOUCHI — every kana spelled out
-//	kana.PostalRomaji("マルノウチ")  // MARUNOCHI  — long vowels dropped
+//	kana.Romaji("シンマチ")        // SHIMMACHI — Hepburn
+//	kana.PostalRomaji("シンマチ")  // SHINMACHI — Japan Post's KEN_ALL_ROME.CSV
 //
-// Neither is right in every case, because katakana does not record whether a
-// vowel pair is one long vowel or two syllables. 丸の内 is maru-no-uchi, so
-// spelling it out is correct and dropping is not; 東京 is tō-kyō, so dropping
-// is correct (TOKYO) and spelling it out is not (TOUKYOU). Japan Post picks
-// the dropping rule everywhere, which is why they publish "Marunochi".
+// Neither recovers the long vowels that English convention leaves unmarked:
+// katakana does not record whether a vowel pair is one long vowel or two
+// syllables. 丸の内 is maru-no-uchi and 東京 is tō-kyō, but both come out with
+// every vowel written, MARUNOUCHI and TOUKYOU.
 //
 // Output is upper case, matching the raw Japan Post datasets. Run it through
 // [Titlecase] for display.
@@ -21,26 +20,29 @@ import (
 	"unicode"
 )
 
-// style decides what happens to an unmarked long vowel.
+// style picks between the two conventions.
 type style int
 
 const (
-	// spellOut keeps every kana, so ウ after an o-sound stays a U.
-	spellOut style = iota
-	// drop discards it, which is what Japan Post does.
-	drop
+	// hepburn assimilates ン before a labial (GUMMA), writes ッチ as TCH and
+	// reads loanword digraphs as one mora (ディ -> DI).
+	hepburn style = iota
+	// postal is what Japan Post has written since the November 2026 edition:
+	// ン is always N, ッチ is CCH, small vowels are vowels of their own
+	// (ディ -> DEI, ヴィ -> BUI), and ー after an o-sound is U, as in オウ.
+	postal
 )
 
-// Romaji spells out every kana: マルノウチ becomes MARUNOUCHI and トウキョウ
-// becomes TOUKYOU. Because nothing is discarded, the result can be matched
-// against romaji that a person typed from the reading.
-func Romaji(katakana string) string { return convert(katakana, spellOut) }
+// Romaji spells out every kana in Hepburn: マルノウチ becomes MARUNOUCHI and
+// トウキョウ becomes TOUKYOU. Because no vowel is discarded, the result can be
+// matched against romaji that a person typed from the reading.
+func Romaji(katakana string) string { return convert(katakana, hepburn) }
 
-// PostalRomaji follows the convention Japan Post uses in KEN_ALL_ROME.CSV and
-// the Digital Agency uses in the Address Base Registry: modified Hepburn with
-// long vowels left unmarked. マルノウチ becomes MARUNOCHI, トウキョウ becomes
-// TOKYO, ホッカイドウ becomes HOKKAIDO.
-func PostalRomaji(katakana string) string { return convert(katakana, drop) }
+// PostalRomaji follows the convention Japan Post uses in KEN_ALL_ROME.CSV as of
+// the November 2026 edition: every vowel spelled out, ン always N, ッチ as CCH,
+// and small vowels read on their own. シンマチ becomes SHINMACHI, ハッチョウ
+// becomes HACCHOU, ビルディング becomes BIRUDEINGU.
+func PostalRomaji(katakana string) string { return convert(katakana, postal) }
 
 func convert(katakana string, st style) string {
 	src := []rune(katakana)
@@ -53,26 +55,30 @@ func convert(katakana string, st style) string {
 		switch {
 		case r == 'ー':
 			// The long vowel mark carries no vowel of its own, so spelling it
-			// out means repeating whatever came before it.
-			if st == spellOut {
-				if s := b.String(); s != "" && isVowel(s[len(s)-1]) {
-					b.WriteByte(s[len(s)-1])
+			// out means repeating whatever came before it. Japan Post writes
+			// it after an o-sound as U instead, the way オウ is written:
+			// ジョー -> JOU, just like ジョウ.
+			if s := b.String(); s != "" && isVowel(s[len(s)-1]) {
+				v := s[len(s)-1]
+				if st == postal && v == 'O' {
+					v = 'U'
 				}
+				b.WriteByte(v)
 			}
 			i++
 			continue
 
 		case r == 'ッ':
-			// Small tsu doubles the next consonant. Before CH it becomes T,
-			// per Hepburn: ハッチョウ -> HATCHO.
+			// Small tsu doubles the next consonant. Before CH, Hepburn writes
+			// T (ハッチョウ -> HATCHOU) and Japan Post doubles the C (HACCHOU).
 			next := ""
 			if i+1 < len(src) {
-				next, _ = lookup(src[i+1:])
+				next, _ = lookup(src[i+1:], st)
 			}
 			switch {
 			case next == "":
 				// Trailing or unmappable; nothing to double.
-			case strings.HasPrefix(next, "CH"):
+			case st == hepburn && strings.HasPrefix(next, "CH"):
 				b.WriteByte('T')
 			default:
 				b.WriteByte(next[0])
@@ -83,7 +89,7 @@ func convert(katakana string, st style) string {
 		case r >= '０' && r <= '９':
 			b.WriteRune(r - '０' + '0')
 			// Japan Post separates a number from the mora that follows it:
-			// キタ１ジョウ -> KITA1-JO.
+			// キタ１ジョウ -> KITA1-JOU.
 			if i+1 < len(src) && isKana(src[i+1]) {
 				b.WriteByte('-')
 			}
@@ -97,9 +103,20 @@ func convert(katakana string, st style) string {
 			}
 			i++
 			continue
+
+		case st == postal && r >= 'Ａ' && r <= 'Ｚ':
+			// A full-width letter, as in a building's wing, is written as
+			// itself and split from the kana after it the way a number is:
+			// シティＡトウ -> SHITEIA-TOU.
+			b.WriteRune(r - 'Ａ' + 'A')
+			if i+1 < len(src) && isKana(src[i+1]) {
+				b.WriteByte('-')
+			}
+			i++
+			continue
 		}
 
-		out, width := lookup(src[i:])
+		out, width := lookup(src[i:], st)
 		if out == "" {
 			// Anything that is not katakana (punctuation left over from a note,
 			// stray ASCII) is passed through if printable and dropped if not.
@@ -110,23 +127,16 @@ func convert(katakana string, st style) string {
 			continue
 		}
 
-		if out == "N" && i+width < len(src) {
-			// ン assimilates before a labial: グンマ -> GUMMA.
-			if n, _ := lookup(src[i+width:]); n != "" && strings.IndexByte("BMP", n[0]) >= 0 {
+		if st == hepburn && out == "N" && i+width < len(src) {
+			// ン assimilates before a labial in Hepburn: グンマ -> GUMMA. Japan
+			// Post now keeps it N, though their prefecture column still says
+			// GUMMA KEN.
+			if n, _ := lookup(src[i+width:], st); n != "" && strings.IndexByte("BMP", n[0]) >= 0 {
 				out = "M"
 			}
 		}
 		b.WriteString(out)
 		i += width
-
-		if st == drop && i < len(src) {
-			// ウ after an o- or u-sound, オ after an o-sound. アア/イイ/エイ are
-			// left alone — Japan Post writes NIIGATA, not NIGATA.
-			last := out[len(out)-1]
-			if (src[i] == 'ウ' && (last == 'O' || last == 'U')) || (src[i] == 'オ' && last == 'O') {
-				i++
-			}
-		}
 	}
 
 	return b.String()
@@ -163,17 +173,26 @@ func isKana(r rune) bool { return r >= 0x30A1 && r <= 0x30FA }
 
 // lookup returns the romaji for the mora starting at src and how many runes it
 // consumed, preferring the two-rune digraph when there is one.
-func lookup(src []rune) (romaji string, width int) {
-	if len(src) >= 2 {
+//
+// Japan Post reads a small vowel as a vowel of its own rather than as part of a
+// loanword digraph, so in the postal style only the ャュョ digraphs combine:
+// ディ is DEI and ジェ is JIE. ヴ, which they treat as ブ, is BU.
+func lookup(src []rune, st style) (romaji string, width int) {
+	if len(src) >= 2 && (st == hepburn || !isSmallVowel(src[1])) {
 		if v, ok := digraphs[[2]rune{src[0], src[1]}]; ok {
 			return v, 2
 		}
+	}
+	if st == postal && src[0] == 'ヴ' {
+		return "BU", 1
 	}
 	if v, ok := monographs[src[0]]; ok {
 		return v, 1
 	}
 	return "", 0
 }
+
+func isSmallVowel(r rune) bool { return strings.ContainsRune("ァィゥェォ", r) }
 
 var monographs = map[rune]string{
 	'ア': "A", 'イ': "I", 'ウ': "U", 'エ': "E", 'オ': "O",

@@ -59,9 +59,10 @@ func TestParseRome(t *testing.T) {
 		t.Fatalf("got %d rows, want 2", len(rows))
 	}
 	// Japan Post pads the kanji columns with full-width spaces that
-	// utf_ken_all.csv does not have; joining depends on them being gone.
+	// utf_ken_all.csv does not have; joining depends on them being gone. The
+	// column limit counts them, so the published width is kept.
 	want := romeRow{
-		Zip: "0640951", Pref: "北海道", City: "札幌市中央区", Town: "宮の森一条",
+		Zip: "0640951", Pref: "北海道", City: "札幌市中央区", Town: "宮の森一条", TownWidth: 6,
 		PrefRomaji: "HOKKAIDO", CityRomaji: "SAPPORO SHI CHUO KU", TownRomaji: "MIYANOMORI 1-JO",
 	}
 	if rows[1] != want {

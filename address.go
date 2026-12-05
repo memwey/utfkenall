@@ -64,8 +64,10 @@ type Address struct {
 	Note Annotation
 
 	// RomajiEstimated reports that Town.Romaji was transliterated from Kana
-	// rather than taken from Japan Post's romaji dataset, which is republished
-	// less often than the addresses and so lacks the newest codes.
+	// rather than taken from Japan Post's romaji dataset. That dataset is
+	// republished less often than the addresses, so it lacks the newest codes,
+	// and it cuts long names short; a cut name is completed from Kana when
+	// what survives agrees with it, and estimated only when it does not.
 	RomajiEstimated bool
 }
 

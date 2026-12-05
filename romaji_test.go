@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/memwey/utfkenall"
 )
@@ -23,32 +24,36 @@ func TestTransliterate(t *testing.T) {
 	}
 }
 
-// The point of shipping both spellings: the published one cannot be matched
-// against romaji typed from the reading, and vice versa.
-func TestTransliterateComplementsThePublishedSpelling(t *testing.T) {
-	addr, err := utfkenall.Lookup("100-0005")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if addr.Town.Kanji != "丸の内" {
-		t.Fatalf("expected 丸の内, got %q", addr.Town.Kanji)
-	}
-	// Japan Post reads マルノウチ as if ノウ were a long o.
-	if addr.Town.Romaji != "Marunochi" {
-		t.Errorf("Town.Romaji = %q, want Japan Post's Marunochi", addr.Town.Romaji)
-	}
-	// Spelling out every kana recovers the form people actually write.
-	if got := utfkenall.Transliterate(addr.Town.Kana); got != "Marunouchi" {
-		t.Errorf("Transliterate(%q) = %q, want Marunouchi", addr.Town.Kana, got)
+// Since November 2026 Japan Post spells out long vowels too, so the two agree
+// on 丸の内. They still part ways over consonants: Japan Post keeps ン as N
+// before a labial, where Hepburn assimilates it.
+func TestTransliterateBesideThePublishedSpelling(t *testing.T) {
+	for _, tt := range []struct{ code, kanji, published, transliterated string }{
+		{"100-0005", "丸の内", "Marunouchi", "Marunouchi"},
+		{"012-1102", "新町", "Shinmachi", "Shimmachi"},
+	} {
+		addr, err := utfkenall.Lookup(tt.code)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if addr.Town.Kanji != tt.kanji {
+			t.Fatalf("%s: expected %s, got %q", tt.code, tt.kanji, addr.Town.Kanji)
+		}
+		if addr.Town.Romaji != tt.published {
+			t.Errorf("%s: Town.Romaji = %q, want Japan Post's %s", tt.kanji, addr.Town.Romaji, tt.published)
+		}
+		if got := utfkenall.Transliterate(addr.Town.Kana); got != tt.transliterated {
+			t.Errorf("%s: Transliterate(%q) = %q, want %s", tt.kanji, addr.Town.Kana, got, tt.transliterated)
+		}
 	}
 }
 
-// The two spellings coincide only where the reading holds no long vowel, which
-// is a minority of Japanese place names — 町 alone is チョウ. So this measures a
-// real split, not a near-duplicate: if Transliterate ever broke, agreement
-// would collapse towards zero rather than settle where it does.
+// Both conventions spell out every vowel, so they coincide unless a name has
+// an ン before b, m or p, a ッチ, a ー after an o, a loanword or a word break
+// Japan Post adds — most names have none. If Transliterate ever broke,
+// agreement would collapse rather than settle where it does.
 func TestTransliterateAgreementWithThePublishedSpelling(t *testing.T) {
-	var same, sameIgnoringSpaces, total int
+	var same, sameSound, total int
 	for a := range utfkenall.All() {
 		if a.Town.Kana == "" || a.RomajiEstimated {
 			continue
@@ -58,32 +63,49 @@ func TestTransliterateAgreementWithThePublishedSpelling(t *testing.T) {
 		if got == a.Town.Romaji {
 			same++
 		}
-		if strings.ReplaceAll(got, " ", "") == strings.ReplaceAll(a.Town.Romaji, " ", "") {
-			sameIgnoringSpaces++
+		if sound(got) == sound(a.Town.Romaji) {
+			sameSound++
 		}
 		if got == "" {
 			t.Fatalf("Transliterate(%q) is empty for %s", a.Town.Kana, a.Town.Kanji)
 		}
 	}
-	t.Logf("of %d named towns, spelling out matches Japan Post exactly %.1f%% of the time, %.1f%% ignoring spaces",
-		total, 100*float64(same)/float64(total), 100*float64(sameIgnoringSpaces)/float64(total))
-	if pct := 100 * float64(same) / float64(total); pct < 30 {
-		t.Errorf("only %.1f%% agree; the two conventions differ over long vowels alone and should overlap far more", pct)
+	exact, sounded := 100*float64(same)/float64(total), 100*float64(sameSound)/float64(total)
+	t.Logf("of %d named towns, Transliterate matches Japan Post exactly %.1f%% of the time, in letters %.1f%%",
+		total, exact, sounded)
+	// 70.9% and 95.4% on the November 2026 edition.
+	if exact < 65 {
+		t.Errorf("only %.1f%% agree exactly; the two conventions should overlap on most names", exact)
+	}
+	if sounded < 90 {
+		t.Errorf("only %.1f%% agree in letters; past word breaks the two differ over a few consonants alone", sounded)
 	}
 }
 
+// sound keeps only the letters and digits of s, in lower case, so spellings
+// can be compared without Japan Post's word breaks.
+func sound(s string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(s) {
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
 func ExampleTransliterate() {
-	addr, err := utfkenall.Lookup("100-0005")
+	addr, err := utfkenall.Lookup("012-1102")
 	if err != nil {
 		panic(err)
 	}
 	fmt.Println(addr.Town.Kanji, addr.Town.Kana)
 	fmt.Println("published:   ", addr.Town.Romaji)
-	fmt.Println("spelled out: ", utfkenall.Transliterate(addr.Town.Kana))
+	fmt.Println("Hepburn:     ", utfkenall.Transliterate(addr.Town.Kana))
 	// Output:
-	// 丸の内 マルノウチ
-	// published:    Marunochi
-	// spelled out:  Marunouchi
+	// 新町 シンマチ
+	// published:    Shinmachi
+	// Hepburn:      Shimmachi
 }
 
 func BenchmarkTransliterate(b *testing.B) {

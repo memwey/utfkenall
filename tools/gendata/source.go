@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"unicode/utf8"
 
 	"golang.org/x/text/encoding/japanese"
 	"golang.org/x/text/transform"
@@ -67,13 +68,22 @@ const romeColumns = 7
 // full-width spaces that utf_ken_all.csv does not have (「札幌市　中央区」 vs
 // 「札幌市中央区」), so the joinable forms are stored with spaces removed.
 type romeRow struct {
-	Zip        string
-	Pref       string // spaces removed
-	City       string // spaces removed
-	Town       string // spaces removed
+	Zip  string
+	Pref string // spaces removed
+	City string // spaces removed
+	Town string // spaces removed
+	// TownWidth is the town column's width as published, spaces included,
+	// which is what ROME's 17-character limit counts.
+	TownWidth  int
 	PrefRomaji string
 	CityRomaji string
 	TownRomaji string
+}
+
+// townWidth is TownWidth, or for a row built by hand without one, the width
+// of Town.
+func (r romeRow) townWidth() int {
+	return max(r.TownWidth, utf8.RuneCountInString(r.Town))
 }
 
 // KEN_ALL_ROME.CSV is still published in Shift-JIS; only the ken_all data got
@@ -98,6 +108,7 @@ func parseRome(b []byte) ([]romeRow, error) {
 			Pref:       squeeze(rec[1]),
 			City:       squeeze(rec[2]),
 			Town:       squeeze(rec[3]),
+			TownWidth:  utf8.RuneCountInString(rec[3]),
 			PrefRomaji: strings.TrimSpace(rec[4]),
 			CityRomaji: strings.TrimSpace(rec[5]),
 			TownRomaji: strings.TrimSpace(rec[6]),

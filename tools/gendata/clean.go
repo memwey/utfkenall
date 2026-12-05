@@ -3,6 +3,7 @@ package main
 import (
 	"regexp"
 	"strings"
+	"unicode/utf8"
 )
 
 // Japan Post uses the town column for three placeholders that are prose, not
@@ -75,11 +76,12 @@ func cleanTown(kanji, kana string) cleanedTown {
 }
 
 // KEN_ALL_ROME.CSV is still published in the layout the main dataset left
-// behind in 2023: it caps the kanji town column at 17 full-width characters and
-// the romaji column at 35, and splits anything longer across several records.
-// A record cut mid-name is useless to us, and a record cut inside a trailing
-// annotation is fine once the annotation is dropped, so the widths have to be
-// known to tell the two apart.
+// behind in 2023: it caps the kanji town column at 17 full-width characters,
+// spaces included, and each romaji column at 35, and splits anything longer
+// across several records. A record cut inside a trailing annotation is fine
+// once the annotation is dropped; one cut before any annotation began holds
+// only the start of the name, so the widths have to be known to tell the two
+// apart.
 const (
 	romeKanjiWidth  = 17
 	romeRomajiWidth = 35
@@ -91,29 +93,33 @@ const (
 var romeParenRe = regexp.MustCompile(`\([^)]*\)?$`)
 
 // romeName strips the annotation from one of ROME's name columns and reports
-// whether what remains is the whole name.
-//
-// It is not when the field ran out of room before any annotation began: there
-// is no way to tell how much of the name is missing, so the record has to be
-// discarded rather than joined against a name it merely starts with.
-func romeName(s string, open rune, limit int, re *regexp.Regexp) (string, bool) {
-	truncated := len([]rune(s)) >= limit
+// whether what remains is the whole name. It is not when the field may have
+// run out of room, full is set, before any annotation began.
+func romeName(s string, open rune, full bool, re *regexp.Regexp) (string, bool) {
 	if !strings.ContainsRune(s, open) {
-		return strings.TrimSpace(s), !truncated
+		return strings.TrimSpace(s), !full
 	}
 	return strings.TrimSpace(re.ReplaceAllString(s, "")), true
 }
 
+// stripRomeNote strips the annotation from a romaji column. A spelling one
+// short of the limit may have been cut too: Japan Post trims the trailing
+// space a cut at a word boundary leaves, so NISHIYATSUSHIRO GUN
+// ICHIKAWAMISATO is the 34 characters left of ICHIKAWAMISATO CHOU.
 func stripRomeNote(s string) (string, bool) {
-	return romeName(s, '(', romeRomajiWidth, romeParenRe)
+	return romeName(s, '(', utf8.RuneCountInString(s) >= romeRomajiWidth-1, romeParenRe)
 }
 
 // romeNoteRe is noteRe widened to accept the unclosed full-width parenthesis a
 // truncated record ends with.
 var romeNoteRe = regexp.MustCompile(`（[^）]*）?$`)
 
-func stripRomeNoteKanji(s string) (string, bool) {
-	return romeName(s, '（', romeKanjiWidth, romeNoteRe)
+// stripRomeNoteKanji strips the annotation from the kanji town column. width
+// is the column's width as published: the spaces in 「大淀中　梅田スカイビル
+// タワーイース」 count towards the 17 that cut it short, though the joinable
+// form leaves them out.
+func stripRomeNoteKanji(s string, width int) (string, bool) {
+	return romeName(s, '（', width >= romeKanjiWidth, romeNoteRe)
 }
 
 // rejoin puts the town columns back the way Japan Post published them. It is

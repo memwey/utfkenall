@@ -2,6 +2,7 @@ package utfkenall_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -33,7 +34,7 @@ func TestLookup(t *testing.T) {
 				Code:       "0600000",
 				JISCode:    "01101",
 				Prefecture: utfkenall.Name{Kanji: "北海道", Kana: "ホッカイドウ", Romaji: "Hokkaido"},
-				City:       utfkenall.Name{Kanji: "札幌市中央区", Kana: "サッポロシチュウオウク", Romaji: "Sapporo-shi Chuo-ku"},
+				City:       utfkenall.Name{Kanji: "札幌市中央区", Kana: "サッポロシチュウオウク", Romaji: "Sapporo-shi Chuuou-ku"},
 				Note:       utfkenall.Annotation{Kanji: "以下に掲載がない場合", Kana: "イカニケイサイガナイバアイ"},
 			},
 		},
@@ -44,8 +45,8 @@ func TestLookup(t *testing.T) {
 				Code:       "0600042",
 				JISCode:    "01101",
 				Prefecture: utfkenall.Name{Kanji: "北海道", Kana: "ホッカイドウ", Romaji: "Hokkaido"},
-				City:       utfkenall.Name{Kanji: "札幌市中央区", Kana: "サッポロシチュウオウク", Romaji: "Sapporo-shi Chuo-ku"},
-				Town:       utfkenall.Name{Kanji: "大通西", Kana: "オオドオリニシ", Romaji: "Odorinishi"},
+				City:       utfkenall.Name{Kanji: "札幌市中央区", Kana: "サッポロシチュウオウク", Romaji: "Sapporo-shi Chuuou-ku"},
+				Town:       utfkenall.Name{Kanji: "大通西", Kana: "オオドオリニシ", Romaji: "Oodoorinishi"},
 				Note:       utfkenall.Annotation{Kanji: "１〜１９丁目", Kana: "１−１９チョウメ"},
 			},
 		},
@@ -56,7 +57,7 @@ func TestLookup(t *testing.T) {
 				Code:       "9071801",
 				JISCode:    "47382",
 				Prefecture: utfkenall.Name{Kanji: "沖縄県", Kana: "オキナワケン", Romaji: "Okinawa"},
-				City:       utfkenall.Name{Kanji: "八重山郡与那国町", Kana: "ヤエヤマグンヨナグニチョウ", Romaji: "Yaeyama-gun Yonaguni-cho"},
+				City:       utfkenall.Name{Kanji: "八重山郡与那国町", Kana: "ヤエヤマグンヨナグニチョウ", Romaji: "Yaeyama-gun Yonaguni-chou"},
 				Town:       utfkenall.Name{Kanji: "与那国", Kana: "ヨナグニ", Romaji: "Yonaguni"},
 			},
 		},
@@ -245,11 +246,20 @@ func TestEveryAddressIsWellFormed(t *testing.T) {
 			t.Fatalf("%#v: unknown prefecture", a)
 		case a.City.Kanji == "" || a.City.Kana == "" || a.City.Romaji == "":
 			t.Fatalf("%#v: incomplete city name", a)
+		case !endsWithUnit(a.City.Romaji):
+			// The romaji file cuts long city names short, MURA to MU; a
+			// city that lost its unit was not completed.
+			t.Fatalf("%#v: city romaji does not end in -shi, -ku, -chou, -machi, -mura or -son", a)
 		}
 		// A town is either fully named or fully absent.
 		named := a.Town.Kanji != ""
 		if named != (a.Town.Kana != "") || named != (a.Town.Romaji != "") {
 			t.Fatalf("%#v: town is partly named", a)
+		}
+		// Some names hold a parenthesis of their own, 名駅ミッドランドスクエア
+		// （高層棟）, but never half of one.
+		if !balanced(a.Town.Romaji, '(', ')') || !balanced(a.Town.Kanji, '（', '）') {
+			t.Fatalf("%#v: unbalanced parenthesis in the town's name", a)
 		}
 		if a.RomajiEstimated {
 			estimated++
@@ -260,6 +270,31 @@ func TestEveryAddressIsWellFormed(t *testing.T) {
 	if pct := 100 * float64(estimated) / float64(utfkenall.Len()); pct > 2 {
 		t.Errorf("%.2f%% of addresses have transliterated romaji, expected well under 2%%", pct)
 	}
+}
+
+// balanced reports whether every close in s follows its open.
+func balanced(s string, open, close rune) bool {
+	depth := 0
+	for _, r := range s {
+		switch r {
+		case open:
+			depth++
+		case close:
+			if depth--; depth < 0 {
+				return false
+			}
+		}
+	}
+	return depth == 0
+}
+
+func endsWithUnit(romaji string) bool {
+	for _, unit := range []string{"-shi", "-ku", "-chou", "-machi", "-mura", "-son"} {
+		if strings.HasSuffix(romaji, unit) {
+			return true
+		}
+	}
+	return false
 }
 
 func TestPrefectures(t *testing.T) {

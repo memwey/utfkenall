@@ -138,6 +138,9 @@ func TestStripRomeNote(t *testing.T) {
 		// Cut before any annotation began: the name is a fragment.
 		{"HIGASHIASAHIKAWACHO HIGASHISAKURAOK", "HIGASHIASAHIKAWACHO HIGASHISAKURAOK", false},
 		{"3.431-12.443-6.608-2.641-8.814.842-", "3.431-12.443-6.608-2.641-8.814.842-", false},
+		// One short of the limit: a cut at a word boundary, the space trimmed.
+		{"NISHIYATSUSHIRO GUN ICHIKAWAMISATO", "NISHIYATSUSHIRO GUN ICHIKAWAMISATO", false},
+		{"NISHIYATSUSHIRO GUN ICHIKAWAMISAT", "NISHIYATSUSHIRO GUN ICHIKAWAMISAT", true},
 	}
 	for _, tt := range tests {
 		got, whole := stripRomeNote(tt.in)
@@ -150,21 +153,25 @@ func TestStripRomeNote(t *testing.T) {
 func TestStripRomeNoteKanji(t *testing.T) {
 	tests := []struct {
 		in        string
+		width     int
 		want      string
 		wantWhole bool
 	}{
-		{"丸の内", "丸の内", true},
-		{"大通西（１〜１９丁目）", "大通西", true},
-		{"東旭川町豊田（１〜９番地）", "東旭川町豊田", true},
+		{"丸の内", 3, "丸の内", true},
+		{"大通西（１〜１９丁目）", 11, "大通西", true},
+		{"東旭川町豊田（１〜９番地）", 13, "東旭川町豊田", true},
 		// 17 full-width characters with the annotation cut open.
-		{"東旭川町東桜岡（３０〜４９９番地", "東旭川町東桜岡", true},
+		{"東旭川町東桜岡（３０〜４９９番地", 17, "東旭川町東桜岡", true},
 		// 17 characters and no annotation at all: a fragment.
-		{"３、４３１−１２、４４３−６、６０", "３、４３１−１２、４４３−６、６０", false},
+		{"３、４３１−１２、４４３−６、６０", 17, "３、４３１−１２、４４３−６、６０", false},
+		// 16 once the space is squeezed out, but the column counted it.
+		{"大淀中梅田スカイビルタワーイース", 17, "大淀中梅田スカイビルタワーイース", false},
+		{"大淀中梅田スカイビルタワーイース", 16, "大淀中梅田スカイビルタワーイース", true},
 	}
 	for _, tt := range tests {
-		got, whole := stripRomeNoteKanji(tt.in)
+		got, whole := stripRomeNoteKanji(tt.in, tt.width)
 		if got != tt.want || whole != tt.wantWhole {
-			t.Errorf("stripRomeNoteKanji(%q) = %q, %v; want %q, %v", tt.in, got, whole, tt.want, tt.wantWhole)
+			t.Errorf("stripRomeNoteKanji(%q, %d) = %q, %v; want %q, %v", tt.in, tt.width, got, whole, tt.want, tt.wantWhole)
 		}
 	}
 }

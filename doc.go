@@ -12,21 +12,26 @@
 // Every place name comes in three writings — kanji, full-width katakana, and
 // romaji — held together by [Name].
 //
-// # Two romaji spellings
+// # Romaji
 //
-// [Name.Romaji] normally derives from Japan Post's spelling, which leaves long
-// vowels unmarked. That is the ordinary English convention (東京 is Tokyo, not
-// Tōkyō), but applied mechanically it misreads a vowel pair that spans a word
-// boundary: 丸の内 is maru-no-uchi, and they publish Marunochi. The database
-// stores Japan Post's prefecture spelling unchanged, then the public address
-// derives a conventional English name for display; use
+// [Name.Romaji] is Japan Post's own spelling. Since their November 2026
+// edition it writes every vowel the katakana has — 中央区 is Chuuou-ku and
+// 大阪市 is Oosaka-shi, where English usually has Chuo-ku and Osaka-shi — and
+// keeps ン as n before b, m and p: 新町 is Shinmachi. Prefectures are the
+// exception. Japan Post still publishes those the old way, as TOKYO TO and
+// GUMMA KEN; the database stores that unchanged, and the public address
+// derives a conventional English name from it for display (Tokyo, Gunma). Use
 // [Address.PublishedPrefectureRomaji] or [PublishedPrefectureRomaji] to read
 // the stored source spelling.
 //
-// [Transliterate] gives the other reading of the same katakana, spelling out
-// every kana — Marunouchi, but also Toukyou. Neither convention is right in
-// every case, because katakana does not record which is meant. Display
-// Name.Romaji; use Transliterate to match romaji somebody typed.
+// [Transliterate] spells the same katakana in Hepburn. It writes out the same
+// vowels as Name.Romaji but differs over a few consonants (Shimmachi for 新町),
+// loanword digraphs, and ー after an o, which it repeats where Japan Post
+// writes u (Ruukushupooru for ルークシュポール, not Ruukushupouru), so it
+// serves to match romaji typed in that convention. Neither drops
+// long vowels the way English does, because katakana does not record whether
+// a vowel pair is one long vowel or two syllables: 丸の内 is maru-no-uchi and
+// 東京 is tō-kyō. Display Name.Romaji.
 //
 // # Nothing is discarded
 //
@@ -48,10 +53,13 @@
 // # Data
 //
 // Addresses and readings come from Japan Post's 郵便番号データ (1レコード1行、
-// UTF-8形式), romaji from their 郵便番号データ（ローマ字）. The two are published on
-// different schedules and the romaji file lags, so a small fraction of towns
-// carry a transliterated spelling instead of an official one; those are marked
-// with [Address.RomajiEstimated]. [DataUpdated] reports the publication date of
+// UTF-8形式), romaji from their 郵便番号データ（ローマ字）. The romaji file cuts
+// long names to fit fixed-width columns; a cut spelling is completed from the
+// katakana reading when what survives agrees with it. The two files are
+// published on different schedules and the romaji file lags, so a small
+// fraction of towns — those it lacks, and cut names that do not agree with
+// their reading — carry a transliterated spelling instead of an official one;
+// those are marked with [Address.RomajiEstimated]. [DataUpdated] reports the publication date of
 // each source. Run `go generate ./...` to rebuild the embedded database.
 //
 // The database is decoded lazily on first use, which takes a few tens of

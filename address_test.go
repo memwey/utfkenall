@@ -22,7 +22,7 @@ func TestAddressFormatting(t *testing.T) {
 		{
 			code:        "060-0000",
 			japanese:    "北海道札幌市中央区",
-			english:     "Sapporo-shi Chuo-ku, Hokkaido",
+			english:     "Sapporo-shi Chuuou-ku, Hokkaido",
 			explanation: "no town, so neither rendering leaves a gap",
 		},
 	}

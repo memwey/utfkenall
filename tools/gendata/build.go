@@ -13,31 +13,41 @@ import (
 )
 
 type buildStats struct {
-	Rows           int
-	EmptyTown      int
-	Cities         int
-	RomajiExact    int
-	RomajiByZip    int
-	RomajiEstimate int
-	CityEstimate   int
+	Rows        int
+	EmptyTown   int
+	Cities      int
+	RomajiExact int
+	// RomajiConfirmed and RomajiCompleted count towns whose ROME row reached a
+	// column limit: the first spelled the whole reading, the second only its
+	// start and was completed from it.
+	RomajiConfirmed int
+	RomajiCompleted int
+	RomajiByZip     int
+	RomajiEstimate  int
+	CityEstimate    int
+	// CityRenamed lists the cities KEN_ALL_ROME.CSV writes differently and
+	// that were matched through their zip codes instead.
+	CityRenamed []string
+	// CityCompleted lists the city spellings the column cut short.
+	CityCompleted []string
 
-	// Every officially spelled town is also run through [Hepburn], so each
-	// build reports how well the fallback would have done on names where the
-	// right answer is known.
-	HepburnChecked int
-	// HepburnAgreed counts exact agreement. HepburnSounded ignores spaces and
+	// Every officially spelled town is also run through the fallback,
+	// [kana.PostalRomaji], so each build reports how well it would have done
+	// on names where the right answer is known.
+	FallbackChecked int
+	// FallbackAgreed counts exact agreement. FallbackSounded ignores spaces and
 	// hyphens, which is the fairer number: Japan Post breaks words where the
-	// kanji has a space (「宮の森　一条」 -> "MIYANOMORI 1-JO") and nothing in the
+	// kanji has a space (「宮の森　一条」 -> "MIYANOMORI 1-JOU") and nothing in the
 	// kana column records that.
-	HepburnAgreed   int
-	HepburnSounded  int
-	HepburnMismatch []string
+	FallbackAgreed   int
+	FallbackSounded  int
+	FallbackMismatch []string
 }
 
 func (s buildStats) named() int { return s.Rows - s.EmptyTown }
 
-// hepburnSamples bounds the mismatch examples kept for -v output.
-const hepburnSamples = 20
+// fallbackSamples bounds the mismatch examples kept for -v output.
+const fallbackSamples = 20
 
 // build turns the two parsed datasets into the structure the encoder writes.
 func build(ken []kenRow, rome []romeRow, kenDate, romeDate time.Time) (*binfmt.Dataset, buildStats, error) {
@@ -71,11 +81,24 @@ func build(ken []kenRow, rome []romeRow, kenDate, romeDate time.Time) (*binfmt.D
 		}
 	}
 
+	// The name KEN_ALL_ROME.CSV files each city under, which is not always the
+	// one utf_ken_all.csv uses.
+	zipsOf := make(map[string][]string)
+	for _, row := range ken {
+		zipsOf[row.JIS] = append(zipsOf[row.JIS], row.Zip)
+	}
+	romeCity := make(map[string]string)
+
 	// Cities, in JIS code order so the index is stable across regenerations.
 	cityIndex := make(map[string]uint16)
 	for _, row := range ken {
 		if _, ok := cityIndex[row.JIS]; ok {
 			continue
+		}
+		romeCity[row.JIS] = row.City
+		if name, ok := ix.cityName(row.Pref, row.City, row.CityKana, zipsOf[row.JIS]); ok && name != row.City {
+			romeCity[row.JIS] = name
+			st.CityRenamed = append(st.CityRenamed, fmt.Sprintf("%s%s is %s there", row.Pref, row.City, name))
 		}
 		code, err := prefCode(row.JIS)
 		if err != nil {
@@ -85,10 +108,16 @@ func build(ken []kenRow, rome []romeRow, kenDate, romeDate time.Time) (*binfmt.D
 		if err != nil {
 			return nil, st, fmt.Errorf("city code %q: %w", row.JIS, err)
 		}
-		romaji, ok := ix.city(row.Pref, row.City)
-		if !ok {
+		romaji, ok := ix.city(row.Pref, romeCity[row.JIS])
+		switch {
+		case !ok:
 			romaji = kana.PostalRomaji(row.CityKana)
 			st.CityEstimate++
+		default:
+			if whole, cut := completeCity(romaji, row.CityKana); cut {
+				st.CityCompleted = append(st.CityCompleted, fmt.Sprintf("%s%s %s -> %s", row.Pref, row.City, romaji, whole))
+				romaji = whole
+			}
 		}
 		cityIndex[row.JIS] = uint16(len(d.Cities))
 		d.Cities = append(d.Cities, binfmt.City{
@@ -143,11 +172,17 @@ func build(ken []kenRow, rome []romeRow, kenDate, romeDate time.Time) (*binfmt.D
 		if town.Kanji == "" {
 			st.EmptyTown++
 		} else {
-			romaji, tier := ix.townRomaji(row, town.Kanji, kenTowns[row.Zip])
+			romaji, tier := ix.townRomaji(row, romeCity[row.JIS], town, kenTowns[row.Zip])
 			switch tier {
 			case tierExact:
 				st.RomajiExact++
-				st.checkHepburn(town.Kana, romaji, town.Kanji)
+				st.checkFallback(town.Kana, romaji, town.Kanji)
+			// Not scored against the transliterator: agreeing with it is what
+			// let these through.
+			case tierConfirmed:
+				st.RomajiConfirmed++
+			case tierCompleted:
+				st.RomajiCompleted++
 			case tierByZip:
 				st.RomajiByZip++
 			default:
@@ -164,26 +199,26 @@ func build(ken []kenRow, rome []romeRow, kenDate, romeDate time.Time) (*binfmt.D
 	return d, st, nil
 }
 
-// checkHepburn scores the transliterator against a name Japan Post has already
+// checkFallback scores the transliterator against a name Japan Post has already
 // spelled for us. Nothing depends on the outcome; it is a running measure of
 // how much to trust the fallback on the names they have not.
-func (s *buildStats) checkHepburn(reading, official, kanji string) {
+func (s *buildStats) checkFallback(reading, official, kanji string) {
 	if reading == "" || official == "" {
 		return
 	}
-	s.HepburnChecked++
+	s.FallbackChecked++
 	got := kana.PostalRomaji(reading)
 	if got == official {
-		s.HepburnAgreed++
-		s.HepburnSounded++
+		s.FallbackAgreed++
+		s.FallbackSounded++
 		return
 	}
 	if letters(got) == letters(official) {
-		s.HepburnSounded++
+		s.FallbackSounded++
 		return
 	}
-	if len(s.HepburnMismatch) < hepburnSamples {
-		s.HepburnMismatch = append(s.HepburnMismatch,
+	if len(s.FallbackMismatch) < fallbackSamples {
+		s.FallbackMismatch = append(s.FallbackMismatch,
 			fmt.Sprintf("%s (%s): official %s, transliterated %s", kanji, reading, official, got))
 	}
 }
@@ -205,13 +240,20 @@ type romajiTier int
 const (
 	tierNone romajiTier = iota
 	tierExact
+	tierConfirmed
+	tierCompleted
 	tierByZip
 )
 
-func (ix *romajiIndex) townRomaji(row kenRow, town string, sameZip map[string]bool) (string, romajiTier) {
-	key := townKey{zip: row.Zip, pref: row.Pref, city: row.City, town: town}
+// townRomaji finds the official spelling of a town. city is the name
+// KEN_ALL_ROME.CSV files the town's city under.
+func (ix *romajiIndex) townRomaji(row kenRow, city string, town cleanedTown, sameZip map[string]bool) (string, romajiTier) {
+	key := townKey{zip: row.Zip, pref: row.Pref, city: city, town: town.Kanji}
 	if v, ok := ix.towns[key]; ok && v != "" {
 		return v, tierExact
+	}
+	if v, tier, ok := ix.partialRomaji(row, city, town); ok {
+		return v, tier
 	}
 	// Only safe when neither file splits the zip code across several towns;
 	// otherwise we would hand one town another town's spelling.
